@@ -1,0 +1,1243 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Piano Practice — Learn Sheet Music in Sections</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+<style>
+  :root{
+    --bg:#0f1220; --panel:#171b2e; --panel2:#1e2340; --line:#2a3155;
+    --text:#e8ebf7; --muted:#9aa3c7; --accent:#6c8cff; --accent2:#00d4a0;
+    --good:#2ecc71; --bad:#ff5566; --warn:#ffb020;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;height:100%}
+  body{background:var(--bg);color:var(--text);font:14px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif}
+  .app{display:flex;flex-direction:column;height:100vh}
+  header{display:flex;align-items:center;gap:14px;padding:10px 16px;background:var(--panel);border-bottom:1px solid var(--line);flex-wrap:wrap}
+  header h1{font-size:15px;margin:0;font-weight:650;letter-spacing:.2px}
+  header h1 span{color:var(--accent)}
+  .grow{flex:1}
+  .btn{background:var(--panel2);color:var(--text);border:1px solid var(--line);padding:7px 12px;border-radius:8px;cursor:pointer;font-size:13px;transition:.15s}
+  .btn:hover{border-color:var(--accent);background:#232a4d}
+  .btn.primary{background:var(--accent);border-color:var(--accent);color:#fff}
+  .btn.primary:hover{background:#7d9aff}
+  .btn.on{background:var(--accent2);border-color:var(--accent2);color:#04211a}
+  .btn:disabled{opacity:.4;cursor:not-allowed}
+  .btn.sm{padding:4px 8px;font-size:12px}
+  .main{display:flex;flex:1;min-height:0}
+  .viewer{flex:1;position:relative;overflow:auto;background:#0a0c16;display:flex;justify-content:center;padding:20px}
+  .stage{position:relative;height:max-content}
+  #pdfCanvas{display:block;border-radius:6px;box-shadow:0 8px 40px rgba(0,0,0,.5);background:#fff}
+  #overlay{position:absolute;top:0;left:0;cursor:crosshair}
+  .sidebar{width:330px;background:var(--panel);border-left:1px solid var(--line);display:flex;flex-direction:column;min-height:0}
+  .sec-head{padding:12px 14px;border-bottom:1px solid var(--line);display:flex;align-items:center;gap:8px}
+  .sec-head b{font-size:13px}
+  .sec-list{flex:1;overflow:auto;padding:8px}
+  .sec{background:var(--panel2);border:1px solid var(--line);border-radius:10px;padding:10px;margin-bottom:8px;cursor:pointer;transition:.15s}
+  .sec:hover{border-color:var(--accent)}
+  .sec.active{border-color:var(--accent2);box-shadow:0 0 0 1px var(--accent2) inset}
+  .sec .row1{display:flex;align-items:center;gap:8px;margin-bottom:6px}
+  .sec .name{font-weight:600;font-size:13px;flex:1}
+  .sec .pg{font-size:11px;color:var(--muted)}
+  .notes{display:flex;flex-wrap:wrap;gap:3px}
+  .noteChip{font-size:10px;padding:1px 5px;border-radius:5px;background:#2a3155;color:var(--muted)}
+  .noteChip.hit{background:var(--good);color:#04211a}
+  .noteChip.miss{background:var(--bad);color:#fff}
+  .noteChip.now{outline:2px solid var(--warn)}
+  .empty{color:var(--muted);text-align:center;padding:30px 12px;font-size:13px}
+  .controls{border-top:1px solid var(--line);padding:12px 14px;display:flex;flex-direction:column;gap:10px}
+  .ctlrow{display:flex;align-items:center;gap:10px}
+  .ctlrow label{font-size:12px;color:var(--muted);min-width:64px}
+  input[type=range]{flex:1;accent-color:var(--accent)}
+  .liveNote{font-size:34px;font-weight:800;letter-spacing:1px;text-align:center;padding:6px;border-radius:10px;background:var(--panel2);border:1px solid var(--line)}
+  .liveNote small{display:block;font-size:11px;color:var(--muted);font-weight:500;letter-spacing:0}
+  .status{font-size:12px;color:var(--muted);text-align:center;min-height:16px}
+  .score{font-size:13px;text-align:center}
+  .score b{font-size:22px}
+  .stars{display:inline-flex;gap:3px;line-height:1;font-size:32px}
+  .stars .st{color:#39406a}
+  .stars .st.on{color:#ffd447;text-shadow:0 0 10px rgba(255,212,71,.5)}
+  @keyframes starpop{0%{transform:scale(0) rotate(-25deg);opacity:0}70%{transform:scale(1.35) rotate(6deg)}100%{transform:scale(1) rotate(0);opacity:1}}
+  .stars.animate .st.on{animation:starpop .4s ease both}
+  .card-stars{margin:2px 0 6px}
+  .card-stars .stars{font-size:14px;gap:2px}
+  .modal{position:fixed;inset:0;background:rgba(5,7,15,.7);display:none;align-items:center;justify-content:center;z-index:50}
+  .modal.show{display:flex}
+  .card{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:18px;width:min(680px,92vw);max-height:90vh;overflow:auto}
+  .card h3{margin:0 0 4px}
+  .card p.sub{margin:0 0 14px;color:var(--muted);font-size:13px}
+  .kbd{position:relative;height:120px;margin:14px 0;user-select:none}
+  .wkey{position:absolute;top:0;bottom:0;border:1px solid #333;background:#fafafa;border-radius:0 0 5px 5px;cursor:pointer}
+  .wkey:active,.wkey.press{background:#cfe0ff}
+  .wkey span{position:absolute;bottom:4px;left:0;right:0;text-align:center;font-size:9px;color:#666}
+  .bkey{position:absolute;top:0;height:66%;background:#1c1c1c;border-radius:0 0 4px 4px;cursor:pointer;z-index:2}
+  .bkey:active,.bkey.press{background:#3b5bbf}
+  .seq{display:flex;flex-wrap:wrap;gap:4px;min-height:30px;padding:8px;background:var(--panel2);border:1px solid var(--line);border-radius:8px;margin:8px 0}
+  .seq .sn{background:#2a3155;padding:2px 7px;border-radius:6px;font-size:12px;display:flex;align-items:center;gap:4px}
+  .seq .sn button{background:none;border:none;color:var(--bad);cursor:pointer;font-size:13px;line-height:1;padding:0}
+  .seq .sn.now{outline:2px solid var(--warn)}
+  .noteChip.now{outline:2px solid var(--warn)}
+  .modal-actions{display:flex;gap:8px;justify-content:flex-end;margin-top:14px;flex-wrap:wrap}
+  .tabs{display:flex;gap:6px;margin-bottom:10px}
+  .tab{padding:6px 12px;border-radius:8px;background:var(--panel2);border:1px solid var(--line);cursor:pointer;font-size:12px}
+  .tab.active{background:var(--accent);border-color:var(--accent);color:#fff}
+  .tabpane{display:none}
+  .tabpane.active{display:block}
+  .hint{font-size:12px;color:var(--muted);background:var(--panel2);border:1px dashed var(--line);border-radius:8px;padding:10px;margin:8px 0}
+  .field{display:flex;align-items:center;gap:8px;margin:8px 0}
+  .field input[type=text],.field input[type=number],.field select{background:var(--panel2);border:1px solid var(--line);color:var(--text);border-radius:7px;padding:6px 8px;font-size:13px}
+  .countdown{position:absolute;inset:0;display:none;align-items:center;justify-content:center;font-size:120px;font-weight:900;color:var(--accent);text-shadow:0 4px 20px rgba(0,0,0,.6);pointer-events:none}
+  .countdown.show{display:flex}
+  .toast{position:fixed;bottom:20px;left:50%;transform:translateX(-50%);background:var(--panel2);border:1px solid var(--line);padding:10px 16px;border-radius:10px;font-size:13px;opacity:0;transition:.3s;pointer-events:none;z-index:60}
+  .toast.show{opacity:1}
+  .legend{font-size:11px;color:var(--muted);display:flex;gap:12px;justify-content:center;margin-top:4px}
+  .vpanel{border-bottom:1px solid var(--line)}
+  .vp-head{display:flex;align-items:center;gap:6px;padding:10px 14px;cursor:pointer;font-size:13px;font-weight:600;user-select:none}
+  .vp-body{padding:0 14px 12px}
+  .vp-body .field{margin:6px 0}
+  .vp-body input[type=text]{flex:1;background:var(--panel2);border:1px solid var(--line);color:var(--text);border-radius:7px;padding:6px 8px;font-size:12px}
+  #ytHolder{position:relative;width:100%;aspect-ratio:16/9;background:#000;border-radius:8px;overflow:hidden;margin:6px 0}
+  #ytHolder iframe{position:absolute;inset:0;width:100%;height:100%;border:0}
+  #ytHolder .ph{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;color:var(--muted);font-size:12px;text-align:center;padding:10px}
+  .dot{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:3px;vertical-align:middle}
+</style>
+</head>
+<body>
+<div class="app">
+  <header>
+    <h1>Piano <span>Practice</span></h1>
+    <button class="btn primary" id="uploadBtn">Upload PDF</button>
+    <input type="file" id="fileInput" accept="application/pdf" hidden>
+    <div style="display:flex;align-items:center;gap:6px">
+      <button class="btn sm" id="prevPage">◀</button>
+      <span id="pageInfo" style="font-size:12px;color:var(--muted);min-width:70px;text-align:center">— / —</span>
+      <button class="btn sm" id="nextPage">▶</button>
+    </div>
+    <div style="display:flex;align-items:center;gap:6px">
+      <button class="btn sm" id="zoomOut">−</button>
+      <span id="zoomInfo" style="font-size:12px;color:var(--muted)">100%</span>
+      <button class="btn sm" id="zoomIn">+</button>
+    </div>
+    <button class="btn" id="addSectionBtn">＋ Mark Section</button>
+    <div style="display:flex;align-items:center;gap:4px">
+      <button class="btn sm" id="penBtn" title="Pencil — write on the score">✏️</button>
+      <button class="btn sm" id="hlBtn" title="Highlighter">🖊️</button>
+      <button class="btn sm" id="eraseBtn" title="Erase annotations">🧽</button>
+    </div>
+    <div class="grow"></div>
+    <button class="btn" id="micBtn">🎤 Enable Mic</button>
+    <button class="btn" id="tabAudioBtn">🔊 Tab Audio</button>
+    <button class="btn" id="midiBtn">🎹 Enable MIDI</button>
+    <button class="btn" id="saveBtn">Save</button>
+    <button class="btn" id="loadBtn">Load</button>
+    <input type="file" id="loadInput" accept="application/json" hidden>
+  </header>
+
+  <div class="main">
+    <div class="viewer" id="viewer">
+      <div class="stage" id="stage">
+        <canvas id="pdfCanvas"></canvas>
+        <canvas id="overlay"></canvas>
+        <div class="countdown" id="countdown"></div>
+      </div>
+      <div class="empty" id="viewerEmpty" style="position:absolute;top:45%;left:0;right:0">
+        Upload a PDF of your piece to begin.<br><br>
+        Then click <b>＋ Mark Section</b> and drag a box over a line of music.
+      </div>
+    </div>
+
+    <div class="sidebar">
+      <div class="vpanel">
+        <div class="vp-head" id="vpToggle">🎬 Video reference<span class="grow"></span><span id="vpChevron">▸</span></div>
+        <div class="vp-body" id="vpBody" style="display:none">
+          <div class="field">
+            <input type="text" id="ytUrl" placeholder="Paste a YouTube URL…">
+            <button class="btn sm" id="ytLoad">Load</button>
+          </div>
+          <div id="ytHolder"><div class="ph">Paste a teacher's YouTube link and press Load to watch it here alongside the music.</div></div>
+          <div class="ctlrow">
+            <label style="min-width:74px">Video speed</label>
+            <select id="ytSpeed" style="flex:1;background:var(--panel2);border:1px solid var(--line);color:var(--text);border-radius:7px;padding:5px">
+              <option value="0.25">0.25×</option><option value="0.5">0.5×</option>
+              <option value="0.75">0.75×</option><option value="1" selected>1×</option>
+            </select>
+          </div>
+          <div class="ctlrow" style="gap:6px">
+            <button class="btn sm" id="ytSetA">Set A</button>
+            <button class="btn sm" id="ytSetB">Set B</button>
+            <button class="btn sm" id="ytLoopBtn">Loop A–B</button>
+            <span id="ytAB" style="font-size:11px;color:var(--muted)"></span>
+          </div>
+          <div class="hint" style="margin:8px 0 0">To <b>capture notes from the video</b>: click <b>🔊 Tab Audio</b> (top) and share this Chrome tab with “Share tab audio”, open a section's <b>👩‍🏫 Teacher</b> tab, press Record, then play the video.</div>
+        </div>
+      </div>
+      <div class="sec-head"><b>Sections</b><div class="grow"></div><span style="font-size:11px;color:var(--muted)" id="secCount">0</span></div>
+      <div class="sec-list" id="secList">
+        <div class="empty">No sections yet.<br>Mark a line of music to start.</div>
+      </div>
+
+      <div class="controls">
+        <div class="liveNote" id="liveNote">—<small>note you're playing</small></div>
+        <div class="legend">
+          <span><span class="dot" style="background:var(--good)"></span>correct</span>
+          <span><span class="dot" style="background:var(--bad)"></span>wrong</span>
+          <span><span class="dot" style="background:var(--warn)"></span>current</span>
+        </div>
+        <div class="ctlrow">
+          <label>Tempo</label>
+          <input type="range" id="tempo" min="30" max="200" value="72">
+          <span id="tempoVal" style="min-width:56px;font-size:12px">72 bpm</span>
+        </div>
+        <div class="ctlrow">
+          <label>Octave±</label>
+          <input type="checkbox" id="octTol" checked>
+          <span style="font-size:12px;color:var(--muted)">ignore octave when grading</span>
+        </div>
+        <div class="ctlrow">
+          <label>Timing ±</label>
+          <input type="range" id="timingTol" min="60" max="600" step="20" value="250">
+          <span id="timingTolVal" style="min-width:56px;font-size:12px">250 ms</span>
+        </div>
+        <div class="ctlrow">
+          <label>Speed</label>
+          <input type="range" id="speed" min="40" max="120" value="100">
+          <span id="speedVal" style="min-width:44px;font-size:12px">100%</span>
+        </div>
+        <div class="ctlrow">
+          <label>Wait mode</label>
+          <input type="checkbox" id="waitMode">
+          <span style="font-size:12px;color:var(--muted)">hold on each note until you play it right</span>
+        </div>
+        <div class="ctlrow">
+          <label>Loop</label>
+          <input type="checkbox" id="loopUntil">
+          <span style="font-size:12px;color:var(--muted)">repeat until</span>
+          <input type="number" id="passPct" value="90" min="10" max="100" style="width:52px;background:var(--panel2);border:1px solid var(--line);color:var(--text);border-radius:6px;padding:4px 6px">
+          <span style="font-size:12px;color:var(--muted)">%</span>
+        </div>
+        <div class="ctlrow" style="gap:6px">
+          <button class="btn" id="metroBtn">Metronome</button>
+          <button class="btn primary grow" id="practiceBtn" disabled>▶ Practice Section</button>
+          <button class="btn" id="stopBtn" disabled>■</button>
+        </div>
+        <div class="status" id="status">Select a section to practice.</div>
+        <div class="score" id="scoreBox"></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Section note editor modal -->
+<div class="modal" id="editorModal">
+  <div class="card">
+    <h3 id="edTitle">Section notes</h3>
+    <p class="sub">Tell the app which notes this line contains so it can grade your playing.</p>
+    <div class="field">
+      <label style="font-size:12px;color:var(--muted)">Name</label>
+      <input type="text" id="edName" placeholder="e.g. Bars 1–4">
+    </div>
+    <div class="tabs">
+      <div class="tab active" data-tab="tap">🎹 Tap in</div>
+      <div class="tab" data-tab="rec">🎤 Play in</div>
+      <div class="tab" data-tab="teacher">👩‍🏫 Teacher</div>
+      <div class="tab" data-tab="auto">✨ Auto-read</div>
+    </div>
+
+    <div class="tabpane active" id="tab-tap">
+      <div class="hint">Click keys in order to enter the melody, left to right. Each click adds one note.</div>
+      <div class="kbd" id="keyboard"></div>
+    </div>
+    <div class="tabpane" id="tab-rec">
+      <div class="hint">Click <b>Record</b>, then play the line slowly, one note at a time. The app captures each pitch you play. Mic must be enabled.</div>
+      <div style="display:flex;gap:8px;align-items:center">
+        <button class="btn primary" id="recBtn">● Record</button>
+        <span class="status" id="recStatus" style="text-align:left"></span>
+      </div>
+    </div>
+    <div class="tabpane" id="tab-teacher">
+      <div class="hint">Have the teacher play this whole line at performance tempo (mic or MIDI). The app captures the <b>notes and their timing</b>, so in practice the marker follows the real rhythm — not just one note per beat. Use the <b>Speed</b> slider later to practise it slower.</div>
+      <div style="display:flex;gap:8px;align-items:center">
+        <button class="btn primary" id="teachBtn">● Record teacher</button>
+        <span class="status" id="teachStatus" style="text-align:left"></span>
+      </div>
+      <div style="display:flex;gap:8px;align-items:center;margin-top:10px">
+        <button class="btn" id="captureABBtn">🎬 Capture A–B from video</button>
+      </div>
+      <div class="hint" style="margin-top:8px">Uses the <b>Video reference</b> panel: load a video, set <b>A</b> and <b>B</b> points, enable <b>🔊 Tab Audio</b>, then this records only that range and normalises the timing for the video's speed. Best for single-line parts — <b>violin, flute, cello, or a solo melody</b>; two-handed piano won't extract cleanly.</div>
+    </div>
+    <div class="tabpane" id="tab-auto">
+      <div class="hint">Best-effort note extraction from the marked image region. AMEB-level scores with chords/ornaments often need correction — check the result and fix using the Tap-in tab. <b>Note:</b> full optical music recognition isn't reliable in-browser, so treat this as a starting guess.</div>
+      <button class="btn primary" id="autoBtn">✨ Attempt auto-read</button>
+      <div class="status" id="autoStatus" style="text-align:left"></div>
+    </div>
+
+    <div class="seq" id="seq"></div>
+    <div class="modal-actions">
+      <button class="btn" id="edHear">▶ Hear it</button>
+      <button class="btn" id="edClear">Clear</button>
+      <button class="btn" id="edCancel">Cancel</button>
+      <button class="btn primary" id="edSave">Save Section</button>
+    </div>
+  </div>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script>
+"use strict";
+pdfjsLib.GlobalWorkerOptions.workerSrc = "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js";
+
+/* ---------- Global state ---------- */
+const S = {
+  pdf:null, page:1, numPages:0, scale:1.35, viewport:null,
+  sections:[], activeSec:null, draftRect:null, marking:false, dragStart:null,
+  audioCtx:null, analyser:null, audioStream:null, audioInput:null, buf:null, detecting:false,
+  currentMidi:null, currentConf:0,
+  metroOn:false, practicing:false, practiceTimer:null,
+  edMidiSeq:[], edTimings:null, edRect:null, edSection:null, recording:false, recCapture:[],
+  midiAccess:null, midiEnabled:false, midiHeld:null,
+  teaching:false, teachNotes:[], teachTimes:[], teachStart:null, _stopReq:false,
+  captureRate:1, _abTimer:null,
+  _notes:[], _expTimes:[], _used:[], _resultRef:null, _practiceListening:false, _t0:0,
+  _waitMode:false, _waitTarget:null, _waitResolve:null, _waitClean:true,
+  annotMode:null, annotations:[], _curStroke:null, _erasing:false,
+};
+const ANNOT={pen:{color:"#1b4fd8",width:2.4},highlight:{color:"rgba(255,196,40,0.35)",width:16}};
+
+const NOTE_NAMES=["C","C#","D","D#","E","F","F#","G","G#","A","A#","B"];
+function midiToName(m){ if(m==null)return "—"; return NOTE_NAMES[m%12]+(Math.floor(m/12)-1); }
+function freqToMidi(f){ return Math.round(69+12*Math.log2(f/440)); }
+
+/* ---------- Elements ---------- */
+const $=id=>document.getElementById(id);
+const pdfCanvas=$("pdfCanvas"), overlay=$("overlay");
+const pctx=pdfCanvas.getContext("2d"), octx=overlay.getContext("2d");
+
+/* ---------- Toast ---------- */
+let toastT;
+function toast(msg){ const t=$("toast"); t.textContent=msg; t.classList.add("show"); clearTimeout(toastT); toastT=setTimeout(()=>t.classList.remove("show"),2200); }
+
+/* ---------- PDF loading & rendering ---------- */
+$("uploadBtn").onclick=()=>$("fileInput").click();
+$("fileInput").onchange=async e=>{
+  const f=e.target.files[0]; if(!f)return;
+  const buf=await f.arrayBuffer();
+  S.pdf=await pdfjsLib.getDocument({data:buf}).promise;
+  S.numPages=S.pdf.numPages; S.page=1;
+  $("viewerEmpty").style.display="none";
+  await renderPage();
+  toast(`Loaded ${f.name} (${S.numPages} pages)`);
+};
+
+async function renderPage(){
+  if(!S.pdf)return;
+  const page=await S.pdf.getPage(S.page);
+  const vp=page.getViewport({scale:S.scale});
+  S.viewport=vp;
+  pdfCanvas.width=vp.width; pdfCanvas.height=vp.height;
+  overlay.width=vp.width; overlay.height=vp.height;
+  await page.render({canvasContext:pctx,viewport:vp}).promise;
+  $("pageInfo").textContent=`${S.page} / ${S.numPages}`;
+  $("zoomInfo").textContent=Math.round(S.scale/1.35*100)+"%";
+  drawOverlay();
+}
+$("prevPage").onclick=()=>{ if(S.page>1){S.page--;renderPage();} };
+$("nextPage").onclick=()=>{ if(S.page<S.numPages){S.page++;renderPage();} };
+$("zoomIn").onclick=()=>{ S.scale=Math.min(3,S.scale+0.2); renderPage(); };
+$("zoomOut").onclick=()=>{ S.scale=Math.max(0.5,S.scale-0.2); renderPage(); };
+
+/* ---------- Section marking (drag a box) ---------- */
+$("addSectionBtn").onclick=()=>{
+  if(!S.pdf){toast("Upload a PDF first.");return;}
+  if(S.annotMode)setAnnot(S.annotMode);
+  S.marking=true; overlay.style.cursor="crosshair";
+  toast("Drag a box over one line of music.");
+};
+overlay.addEventListener("mousedown",e=>{
+  if(!S.marking)return;
+  const r=overlay.getBoundingClientRect();
+  S.dragStart={x:e.clientX-r.left,y:e.clientY-r.top};
+});
+overlay.addEventListener("mousemove",e=>{
+  if(!S.marking||!S.dragStart)return;
+  const r=overlay.getBoundingClientRect();
+  const x=e.clientX-r.left,y=e.clientY-r.top;
+  S.draftRect={x:Math.min(x,S.dragStart.x),y:Math.min(y,S.dragStart.y),w:Math.abs(x-S.dragStart.x),h:Math.abs(y-S.dragStart.y)};
+  drawOverlay();
+});
+overlay.addEventListener("mouseup",e=>{
+  if(!S.marking||!S.dragStart)return;
+  S.marking=false; overlay.style.cursor="default"; S.dragStart=null;
+  if(S.draftRect && S.draftRect.w>15 && S.draftRect.h>10){
+    openEditor(null,{...S.draftRect,page:S.page,scale:S.scale});
+  }
+  S.draftRect=null; drawOverlay();
+});
+
+/* ---------- Score annotation (pencil / highlighter / erase) ---------- */
+function setAnnot(mode){
+  S.annotMode = (S.annotMode===mode)?null:mode;
+  if(S.annotMode){ S.marking=false; }
+  [["penBtn","pen"],["hlBtn","highlight"],["eraseBtn","erase"]].forEach(([id,m])=>$(id).classList.toggle("on",S.annotMode===m));
+  overlay.style.cursor=S.annotMode?(S.annotMode==="erase"?"cell":"crosshair"):"default";
+}
+$("penBtn").onclick=()=>setAnnot("pen");
+$("hlBtn").onclick=()=>setAnnot("highlight");
+$("eraseBtn").onclick=()=>setAnnot("erase");
+function eraseAt(x,y){
+  const before=S.annotations.length;
+  S.annotations=S.annotations.filter(st=>{
+    if(st.page!==S.page)return true;
+    const k=S.scale/st.scale;
+    return !st.points.some(p=>Math.hypot(p.x*k-x,p.y*k-y)<14);
+  });
+  if(S.annotations.length!==before)drawOverlay();
+}
+overlay.addEventListener("mousedown",e=>{
+  if(!S.annotMode)return;
+  const r=overlay.getBoundingClientRect();
+  const x=e.clientX-r.left,y=e.clientY-r.top;
+  if(S.annotMode==="erase"){ S._erasing=true; eraseAt(x,y); return; }
+  const cfg=ANNOT[S.annotMode];
+  S._curStroke={page:S.page,scale:S.scale,color:cfg.color,width:cfg.width,points:[{x,y}]};
+});
+overlay.addEventListener("mousemove",e=>{
+  if(!S.annotMode)return;
+  const r=overlay.getBoundingClientRect();
+  const x=e.clientX-r.left,y=e.clientY-r.top;
+  if(S.annotMode==="erase"){ if(S._erasing)eraseAt(x,y); return; }
+  if(!S._curStroke)return;
+  S._curStroke.points.push({x,y}); drawOverlay();
+});
+overlay.addEventListener("mouseup",()=>{
+  if(S._erasing){ S._erasing=false; return; }
+  if(S._curStroke){ if(S._curStroke.points.length>1)S.annotations.push(S._curStroke); S._curStroke=null; drawOverlay(); }
+});
+
+/* Convert a stored rect (captured at some scale) to current display coords */
+function rectToDisplay(rect){
+  const k=S.scale/rect.scale;
+  return {x:rect.x*k,y:rect.y*k,w:rect.w*k,h:rect.h*k};
+}
+
+function drawOverlay(){
+  octx.clearRect(0,0,overlay.width,overlay.height);
+  // existing sections on this page
+  S.sections.forEach(sec=>{
+    if(sec.rect.page!==S.page)return;
+    const d=rectToDisplay(sec.rect);
+    const active=sec===S.activeSec;
+    octx.lineWidth=active?3:2;
+    octx.strokeStyle=active?"#00d4a0":"#6c8cff";
+    octx.fillStyle=active?"rgba(0,212,160,.10)":"rgba(108,140,255,.07)";
+    octx.fillRect(d.x,d.y,d.w,d.h);
+    octx.strokeRect(d.x,d.y,d.w,d.h);
+    octx.fillStyle=active?"#00d4a0":"#6c8cff";
+    octx.font="12px sans-serif";
+    octx.fillText(sec.name, d.x+4, d.y-4>10?d.y-4:d.y+14);
+  });
+  // annotations (pen / highlighter strokes)
+  const strokes=S._curStroke?[...S.annotations,S._curStroke]:S.annotations;
+  strokes.forEach(st=>{
+    if(!st||st.page!==S.page||st.points.length<1)return;
+    const k=S.scale/st.scale;
+    octx.setLineDash([]); octx.lineJoin="round"; octx.lineCap="round";
+    octx.strokeStyle=st.color; octx.lineWidth=st.width*k;
+    octx.beginPath();
+    st.points.forEach((p,i)=>{ const X=p.x*k,Y=p.y*k; i?octx.lineTo(X,Y):octx.moveTo(X,Y); });
+    octx.stroke();
+  });
+  // draft rect being drawn
+  if(S.draftRect){
+    octx.setLineDash([6,4]); octx.lineWidth=2; octx.strokeStyle="#ffb020";
+    octx.strokeRect(S.draftRect.x,S.draftRect.y,S.draftRect.w,S.draftRect.h);
+    octx.setLineDash([]);
+  }
+  // practice marker
+  if(S.practicing && S.activeSec && S.activeSec.rect.page===S.page && S._markerX!=null){
+    const d=rectToDisplay(S.activeSec.rect);
+    octx.strokeStyle="#ff5566"; octx.lineWidth=3;
+    octx.beginPath(); octx.moveTo(d.x+S._markerX,d.y-6); octx.lineTo(d.x+S._markerX,d.y+d.h+6); octx.stroke();
+    octx.fillStyle="#ff5566";
+    octx.beginPath(); octx.moveTo(d.x+S._markerX-6,d.y-6); octx.lineTo(d.x+S._markerX+6,d.y-6); octx.lineTo(d.x+S._markerX,d.y+4); octx.fill();
+  }
+}
+
+/* ---------- Editor modal ---------- */
+function buildKeyboard(){
+  const kb=$("keyboard"); kb.innerHTML="";
+  // 2 octaves starting at C3 (midi 48)
+  const startMidi=48, octaves=3;
+  const whitePattern=[0,2,4,5,7,9,11];
+  const totalWhites=octaves*7;
+  const ww=100/totalWhites;
+  let wi=0;
+  for(let o=0;o<octaves;o++){
+    for(let n of whitePattern){
+      const midi=startMidi+o*12+n;
+      const key=document.createElement("div");
+      key.className="wkey"; key.style.left=(wi*ww)+"%"; key.style.width=ww+"%";
+      key.dataset.midi=midi;
+      key.innerHTML=`<span>${midiToName(midi)}</span>`;
+      key.onclick=()=>addEdNote(midi,key);
+      kb.appendChild(key); wi++;
+    }
+  }
+  // black keys
+  const blackOffsets=[1,3,6,8,10];
+  wi=0;
+  for(let o=0;o<octaves;o++){
+    const base=startMidi+o*12;
+    const whitePositions={0:0,2:1,4:2,5:3,7:4,9:5,11:6};
+    blackOffsets.forEach(bo=>{
+      const midi=base+bo;
+      // place between appropriate white keys
+      let leftWhite;
+      if(bo===1)leftWhite=0; else if(bo===3)leftWhite=1; else if(bo===6)leftWhite=3; else if(bo===8)leftWhite=4; else leftWhite=5;
+      const key=document.createElement("div");
+      key.className="bkey";
+      const centerWhite=(o*7+leftWhite+1);
+      key.style.left=(centerWhite*ww - ww*0.3)+"%";
+      key.style.width=(ww*0.6)+"%";
+      key.dataset.midi=midi;
+      key.onclick=()=>addEdNote(midi,key);
+      $("keyboard").appendChild(key);
+    });
+  }
+}
+function addEdNote(midi,el){
+  S.edMidiSeq.push(midi); S.edTimings=null; renderSeq();
+  if(el){el.classList.add("press"); setTimeout(()=>el.classList.remove("press"),120);}
+  playTone(midiToFreq(midi),0.25);
+}
+function midiToFreq(m){ return 440*Math.pow(2,(m-69)/12); }
+function renderSeq(){
+  const seq=$("seq"); seq.innerHTML="";
+  if(!S.edMidiSeq.length){ seq.innerHTML='<span style="color:var(--muted);font-size:12px">No notes yet…</span>'; return; }
+  S.edMidiSeq.forEach((m,i)=>{
+    const sn=document.createElement("span"); sn.className="sn";
+    sn.innerHTML=`${midiToName(m)} <button title="remove">✕</button>`;
+    sn.querySelector("button").onclick=()=>{ S.edMidiSeq.splice(i,1); S.edTimings=null; renderSeq(); };
+    seq.appendChild(sn);
+  });
+}
+function openEditor(section,rect){
+  S.edSection=section;
+  S.edRect=section?section.rect:rect;
+  S.edMidiSeq=section?[...section.notes]:[];
+  S.edTimings=(section&&section.timings)?[...section.timings]:null;
+  stopTeaching(); $("teachStatus").textContent=""; $("recStatus").textContent="";
+  $("teachStatus").style.color=""; $("recStatus").style.color="";
+  $("edName").value=section?section.name:("Line "+(S.sections.length+1));
+  $("edTitle").textContent=section?"Edit section":"New section";
+  renderSeq();
+  document.querySelectorAll(".tab").forEach(t=>t.classList.toggle("active",t.dataset.tab==="tap"));
+  document.querySelectorAll(".tabpane").forEach(p=>p.classList.remove("active"));
+  $("tab-tap").classList.add("active");
+  $("editorModal").classList.add("show");
+}
+document.querySelectorAll(".tab").forEach(t=>{
+  t.onclick=()=>{
+    document.querySelectorAll(".tab").forEach(x=>x.classList.remove("active"));
+    t.classList.add("active");
+    document.querySelectorAll(".tabpane").forEach(p=>p.classList.remove("active"));
+    $("tab-"+t.dataset.tab).classList.add("active");
+  };
+});
+$("edClear").onclick=()=>{ S.edMidiSeq=[]; S.edTimings=null; renderSeq(); };
+$("edCancel").onclick=()=>{ $("editorModal").classList.remove("show"); stopRecording(); stopTeaching(); };
+$("edSave").onclick=()=>{
+  if(!S.edMidiSeq.length){ toast("Add at least one note."); return; }
+  const name=$("edName").value.trim()||("Line "+(S.sections.length+1));
+  const notes=[...S.edMidiSeq];
+  const timings=(S.edTimings && S.edTimings.length===notes.length)?[...S.edTimings]:null;
+  if(S.edSection){
+    S.edSection.name=name; S.edSection.notes=notes; S.edSection.timings=timings;
+  }else{
+    S.sections.push({id:Date.now(),name,rect:S.edRect,notes,timings});
+  }
+  $("editorModal").classList.remove("show"); stopRecording(); stopTeaching();
+  renderSecList(); drawOverlay();
+  toast("Section saved.");
+};
+
+/* ---------- Record (play-in) via mic ---------- */
+$("recBtn").onclick=()=>{
+  if(S.recording){ stopRecording(); showCaptureSanity($("recStatus"),S.recCapture.length); }
+  else startRecording();
+};
+function startRecording(){
+  if(!S.detecting){ $("recStatus").textContent="Enable the mic first (🎤 button in the toolbar)."; return; }
+  S.recording=true; S.recCapture=[]; S._lastRecMidi=null; S._recStable=0;
+  $("recBtn").textContent="■ Stop"; $("recBtn").classList.add("on");
+  $("recStatus").textContent="Listening… play notes one at a time.";
+}
+function stopRecording(){
+  if(!S.recording)return;
+  S.recording=false; $("recBtn").textContent="● Record"; $("recBtn").classList.remove("on");
+  $("recStatus").textContent="Captured "+S.recCapture.length+" notes.";
+}
+/* Unified note-onset router: mic (stable-note) and MIDI (note-on) both call this */
+function inputNoteOn(midi,tMs){
+  if(S.recording) recordCapture(midi);
+  if(S.teaching) teacherCapture(midi,tMs);
+}
+function recordCapture(midi){
+  const last=S.recCapture[S.recCapture.length-1];
+  if(last===midi)return; // ignore immediate repeat of same held note
+  S.recCapture.push(midi); S.edMidiSeq.push(midi); S.edTimings=null; renderSeq();
+  $("recStatus").textContent="Captured "+S.recCapture.length+" notes.";
+}
+
+/* ---------- Teacher play-in (captures notes + timing) ---------- */
+$("teachBtn").onclick=()=>{
+  if(S.teaching){ stopTeaching(); showCaptureSanity($("teachStatus"),S.teachNotes.length); }
+  else startTeaching();
+};
+function startTeaching(){
+  if(!(S.detecting||S.midiEnabled)){ $("teachStatus").textContent="Enable Mic or MIDI first."; return; }
+  S.teaching=true; S.teachNotes=[]; S.teachTimes=[]; S.teachStart=null; S.captureRate=1;
+  stableMidi=null; stableCount=0;
+  $("teachBtn").textContent="■ Stop"; $("teachBtn").classList.add("on");
+  $("teachStatus").textContent="Recording… play the line at tempo.";
+}
+function stopTeaching(){
+  if(!S.teaching)return;
+  S.teaching=false; $("teachBtn").textContent="● Record teacher"; $("teachBtn").classList.remove("on");
+  $("teachStatus").textContent="Captured "+S.teachNotes.length+" notes with timing ⏱";
+}
+function teacherCapture(midi,tMs){
+  if(S.teachStart==null)S.teachStart=tMs;
+  const last=S.teachNotes[S.teachNotes.length-1];
+  const dt=tMs-(S.teachTimes.length?S.teachStart+S.teachTimes[S.teachTimes.length-1]:S.teachStart);
+  if(last===midi && dt<90)return; // debounce mic double-trigger of same note
+  S.teachNotes.push(midi); S.teachTimes.push(tMs-S.teachStart);
+  S.edMidiSeq=[...S.teachNotes]; S.edTimings=S.teachTimes.map(x=>x*S.captureRate); renderSeq();
+  $("teachStatus").textContent="Captured "+S.teachNotes.length+" notes with timing ⏱";
+}
+
+/* ---------- Capture sanity check (catch bad video/mic captures) ---------- */
+function captureSanity(count){
+  if(count<=1) return {warn:true, msg:`Only ${count} note${count===1?'':'s'} captured — check the audio source, or pick a clearer single-line passage.`};
+  let est=0;
+  try{
+    if(S.edRect && S.edRect.page===S.page){
+      const dsp=rectToDisplay(S.edRect);
+      const img=pctx.getImageData(dsp.x,dsp.y,Math.max(1,dsp.w),Math.max(1,dsp.h));
+      est=estimateNoteCount(img);
+    }
+  }catch(e){}
+  if(est>=3){
+    if(count < est*0.5) return {warn:true, msg:`Captured ${count} notes but this line looks like ~${est} — some notes may have been missed.`};
+    if(count > est*2)   return {warn:true, msg:`Captured ${count} notes but this line looks like ~${est} — the audio may have doubled or echoed notes.`};
+    return {warn:false, msg:`Captured ${count} notes (region looks like ~${est}) ✓`};
+  }
+  return {warn:false, msg:`Captured ${count} notes ✓`};
+}
+function showCaptureSanity(el,count){
+  const r=captureSanity(count);
+  el.textContent=r.msg; el.style.color=r.warn?"var(--warn)":"var(--muted)";
+  if(r.warn)toast(r.msg);
+}
+
+/* ---------- Auto-read (best-effort placeholder) ---------- */
+$("autoBtn").onclick=async ()=>{
+  $("autoStatus").textContent="Analysing region…";
+  await new Promise(r=>setTimeout(r,600));
+  // Honest limitation: real OMR isn't feasible client-side. We detect notehead-like
+  // blobs to estimate the NUMBER of notes so you have placeholders to fix quickly.
+  try{
+    const d=rectToDisplay(S.edRect);
+    const img=pctx.getImageData(d.x,d.y,Math.max(1,d.w),Math.max(1,d.h));
+    const blobs=estimateNoteCount(img);
+    if(blobs>0){
+      // seed with a neutral pitch (C4) the user then corrects on the keyboard
+      S.edMidiSeq=new Array(blobs).fill(60); S.edTimings=null; renderSeq();
+      $("autoStatus").textContent=`Estimated ~${blobs} notes and added ${blobs} placeholders (all C4). Switch to the 🎹 Tap-in tab and correct each pitch — reliable OMR isn't available in-browser.`;
+    }else{
+      $("autoStatus").textContent="Couldn't detect clear noteheads. Use Tap-in or Play-in instead.";
+    }
+  }catch(err){
+    $("autoStatus").textContent="Auto-read failed on this region. Use Tap-in or Play-in.";
+  }
+};
+/* crude notehead estimate: count dark horizontal clusters in lower-ink rows */
+function estimateNoteCount(img){
+  const {width:w,height:h,data}=img;
+  // column ink profile
+  const col=new Array(w).fill(0);
+  for(let x=0;x<w;x++){
+    let dark=0;
+    for(let y=0;y<h;y++){
+      const i=(y*w+x)*4; const lum=(data[i]+data[i+1]+data[i+2])/3;
+      if(lum<110)dark++;
+    }
+    col[x]=dark;
+  }
+  const maxDark=Math.max(...col,1);
+  const thr=maxDark*0.35;
+  let count=0,inBlob=false,gap=0;
+  for(let x=0;x<w;x++){
+    if(col[x]>thr){ if(!inBlob){count++;inBlob=true;} gap=0; }
+    else { gap++; if(gap>4)inBlob=false; }
+  }
+  return Math.min(count,64);
+}
+
+/* ---------- Section list ---------- */
+function renderSecList(){
+  const list=$("secList"); $("secCount").textContent=S.sections.length;
+  if(!S.sections.length){ list.innerHTML='<div class="empty">No sections yet.<br>Mark a line of music to start.</div>'; return; }
+  list.innerHTML="";
+  S.sections.forEach(sec=>{
+    const div=document.createElement("div");
+    div.className="sec"+(sec===S.activeSec?" active":"");
+    const chips=sec.notes.map((m,i)=>`<span class="noteChip" data-i="${i}">${midiToName(m)}</span>`).join("");
+    div.innerHTML=`<div class="row1"><span class="name">${sec.name}${sec.timings?' <span title="teacher timing captured">⏱</span>':''}</span><span class="pg">p.${sec.rect.page}</span>
+      <button class="btn sm play">▶</button><button class="btn sm ed">edit</button><button class="btn sm del">✕</button></div>
+      <div class="card-stars" title="best: ${sec.bestPct?Math.round(sec.bestPct)+'%':'not yet played'}">${starsHtml(sec.bestStars||0,false)}</div>
+      <div class="notes">${chips}</div>`;
+    div.onclick=e=>{ if(e.target.closest(".ed")||e.target.closest(".del")||e.target.closest(".play"))return; selectSection(sec); };
+    div.querySelector(".play").onclick=e=>{ e.stopPropagation();
+      if(previewOn){ stopPreview(); return; }
+      playSequence(sec.notes,sec.timings,(i)=>{
+        const chips=div.querySelectorAll(".noteChip"); chips.forEach(c=>c.classList.remove("now"));
+        if(i>=0&&chips[i])chips[i].classList.add("now");
+      });
+    };
+    div.querySelector(".ed").onclick=e=>{ e.stopPropagation(); openEditor(sec); };
+    div.querySelector(".del").onclick=e=>{ e.stopPropagation();
+      S.sections=S.sections.filter(x=>x!==sec); if(S.activeSec===sec)S.activeSec=null;
+      renderSecList(); drawOverlay(); updatePracticeBtn(); };
+    list.appendChild(div);
+  });
+}
+function selectSection(sec){
+  S.activeSec=sec;
+  if(sec.rect.page!==S.page){ S.page=sec.rect.page; renderPage(); }
+  else drawOverlay();
+  renderSecList(); updatePracticeBtn();
+  $("status").textContent=`"${sec.name}" selected — ${sec.notes.length} notes. Press Practice.`;
+  $("scoreBox").textContent="";
+}
+function updatePracticeBtn(){ $("practiceBtn").disabled=!(S.activeSec && (S.detecting||S.midiEnabled)); }
+
+/* ---------- Audio input: mic OR tab-audio (e.g. a YouTube video) ---------- */
+$("micBtn").onclick=()=>{ S.audioInput==='mic'?stopAudioInput():startMic(); };
+$("tabAudioBtn").onclick=()=>{ S.audioInput==='tab'?stopAudioInput():startTabAudio(); };
+
+async function startMic(){
+  try{
+    const stream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:false,noiseSuppression:false,autoGainControl:false}});
+    attachAnalyser(stream,'mic');
+    $("micBtn").textContent="🎤 Mic On"; $("micBtn").classList.add("on");
+    $("tabAudioBtn").textContent="🔊 Tab Audio"; $("tabAudioBtn").classList.remove("on");
+    toast("Microphone enabled.");
+  }catch(err){ toast("Mic access denied."); console.error(err); }
+}
+/* Capture the audio of a shared browser tab (play a YouTube video, tick "Share tab audio") */
+async function startTabAudio(){
+  if(!navigator.mediaDevices || !navigator.mediaDevices.getDisplayMedia){ toast("Tab audio needs Chrome/Edge."); return; }
+  try{
+    const stream=await navigator.mediaDevices.getDisplayMedia({video:true,audio:true});
+    const aud=stream.getAudioTracks();
+    if(!aud.length){ stream.getTracks().forEach(t=>t.stop()); toast("No audio shared — re-share and tick “Share tab audio”."); return; }
+    stream.getVideoTracks().forEach(t=>t.stop()); // we only need the audio
+    const audioStream=new MediaStream(aud);
+    attachAnalyser(audioStream,'tab');
+    aud[0].onended=()=>stopAudioInput();
+    $("tabAudioBtn").textContent="🔊 Capturing"; $("tabAudioBtn").classList.add("on");
+    $("micBtn").textContent="🎤 Enable Mic"; $("micBtn").classList.remove("on");
+    toast("Capturing tab audio — play the video, then Record on a section.");
+  }catch(err){ toast("Tab share cancelled."); }
+}
+function attachAnalyser(stream,label){
+  stopAudioTracksOnly();
+  if(!S.audioCtx)S.audioCtx=new (window.AudioContext||window.webkitAudioContext)();
+  S.audioCtx.resume();
+  const src=S.audioCtx.createMediaStreamSource(stream);
+  S.analyser=S.audioCtx.createAnalyser(); S.analyser.fftSize=2048;
+  S.buf=new Float32Array(S.analyser.fftSize);
+  src.connect(S.analyser);
+  S.audioStream=stream; S.audioInput=label; S.detecting=true;
+  stableMidi=null; stableCount=0;
+  detectLoop(); updatePracticeBtn();
+}
+function stopAudioTracksOnly(){ if(S.audioStream){ S.audioStream.getTracks().forEach(t=>t.stop()); S.audioStream=null; } }
+function stopAudioInput(){
+  stopAudioTracksOnly(); S.detecting=false; S.audioInput=null;
+  $("micBtn").textContent="🎤 Enable Mic"; $("micBtn").classList.remove("on");
+  $("tabAudioBtn").textContent="🔊 Tab Audio"; $("tabAudioBtn").classList.remove("on");
+  if(!S.midiEnabled){ S.currentMidi=null; $("liveNote").innerHTML="—<small>note you're playing</small>"; }
+  updatePracticeBtn();
+}
+
+/* ---------- MIDI input (exact pitch + timing) ---------- */
+$("midiBtn").onclick=async ()=>{
+  if(S.midiEnabled){
+    S.midiEnabled=false; if(S.midiHeld)S.midiHeld.clear();
+    $("midiBtn").textContent="🎹 Enable MIDI"; $("midiBtn").classList.remove("on");
+    if(!S.detecting){ S.currentMidi=null; $("liveNote").innerHTML="—<small>note you're playing</small>"; }
+    updatePracticeBtn(); return;
+  }
+  if(!navigator.requestMIDIAccess){ toast("Web MIDI needs Chrome/Edge. Use the mic instead."); return; }
+  try{
+    S.midiAccess=await navigator.requestMIDIAccess();
+    S.midiHeld=new Set();
+    const attach=()=>{ for(const inp of S.midiAccess.inputs.values()) inp.onmidimessage=onMidi; };
+    attach(); S.midiAccess.onstatechange=attach;
+    S.midiEnabled=true;
+    $("midiBtn").textContent="🎹 MIDI On"; $("midiBtn").classList.add("on");
+    const n=[...S.midiAccess.inputs.values()].length;
+    toast(n?`MIDI ready — ${n} device${n>1?'s':''} connected.`:"MIDI ready — plug in a keyboard.");
+    updatePracticeBtn();
+  }catch(err){ toast("MIDI access denied."); console.error(err); }
+};
+function onMidi(e){
+  const [status,note,vel]=e.data, cmd=status&0xf0;
+  if(cmd===0x90 && vel>0){
+    S.midiHeld.add(note); S.currentMidi=note; S.currentConf=1;
+    $("liveNote").innerHTML=`${midiToName(note)}<small>MIDI · vel ${vel}</small>`;
+    inputNoteOn(note, performance.now()); practiceOnset(note);
+  }else if(cmd===0x80 || (cmd===0x90 && vel===0)){
+    if(S.midiHeld)S.midiHeld.delete(note);
+    if(S.midiHeld && S.midiHeld.size){ S.currentMidi=[...S.midiHeld].pop(); }
+    else if(!S.detecting){ S.currentMidi=null; S.currentConf=0; $("liveNote").innerHTML=`—<small>MIDI idle</small>`; }
+  }
+}
+
+/* Autocorrelation pitch detector (good for single notes) */
+function autoCorrelate(buf,sampleRate){
+  let size=buf.length, rms=0;
+  for(let i=0;i<size;i++){ rms+=buf[i]*buf[i]; }
+  rms=Math.sqrt(rms/size);
+  if(rms<0.008)return {freq:-1,conf:0};
+  let r1=0,r2=size-1,thr=0.2;
+  for(let i=0;i<size/2;i++){ if(Math.abs(buf[i])<thr){r1=i;break;} }
+  for(let i=1;i<size/2;i++){ if(Math.abs(buf[size-i])<thr){r2=size-i;break;} }
+  const b=buf.slice(r1,r2); size=b.length;
+  const c=new Array(size).fill(0);
+  for(let lag=0;lag<size;lag++){ for(let i=0;i<size-lag;i++){ c[lag]+=b[i]*b[i+lag]; } }
+  let d=0; while(d<size-1 && c[d]>c[d+1])d++;
+  let maxval=-1,maxpos=-1;
+  for(let i=d;i<size;i++){ if(c[i]>maxval){maxval=c[i];maxpos=i;} }
+  let T0=maxpos;
+  if(T0<=0)return {freq:-1,conf:0};
+  // parabolic interpolation
+  const x1=c[T0-1]||0,x2=c[T0],x3=c[T0+1]||0;
+  const a=(x1+x3-2*x2)/2, bb=(x3-x1)/2;
+  if(a)T0=T0-bb/(2*a);
+  const freq=sampleRate/T0;
+  const conf=Math.min(1,rms*6);
+  return {freq,conf};
+}
+
+let stableMidi=null,stableCount=0;
+function detectLoop(){
+  if(!S.detecting)return;
+  S.analyser.getFloatTimeDomainData(S.buf);
+  const {freq,conf}=autoCorrelate(S.buf,S.audioCtx.sampleRate);
+  if(freq>0 && freq<3000){
+    const midi=freqToMidi(freq);
+    S.currentMidi=midi; S.currentConf=conf;
+    $("liveNote").innerHTML=`${midiToName(midi)}<small>${Math.round(freq)} Hz</small>`;
+    // stability tracking for record mode
+    if(midi===stableMidi){ stableCount++; } else { stableMidi=midi; stableCount=1; }
+    if(stableCount===3){ inputNoteOn(midi, performance.now()); practiceOnset(midi); }
+  }else{
+    S.currentMidi=null;
+    if(conf<0.05)$("liveNote").innerHTML=`—<small>listening…</small>`;
+    stableMidi=null; stableCount=0;
+  }
+  requestAnimationFrame(detectLoop);
+}
+
+/* ---------- Tone generation (metronome click + note preview) ---------- */
+function playTone(freq,dur=0.1,type="sine",vol=0.2){
+  if(!S.audioCtx)S.audioCtx=new (window.AudioContext||window.webkitAudioContext)();
+  const o=S.audioCtx.createOscillator(),g=S.audioCtx.createGain();
+  o.type=type; o.frequency.value=freq;
+  g.gain.setValueAtTime(vol,S.audioCtx.currentTime);
+  g.gain.exponentialRampToValueAtTime(0.0001,S.audioCtx.currentTime+dur);
+  o.connect(g).connect(S.audioCtx.destination);
+  o.start(); o.stop(S.audioCtx.currentTime+dur);
+}
+function click(accent){ playTone(accent?1600:1100,0.04,"square",accent?0.35:0.22); }
+
+/* ---------- Tempo ---------- */
+$("tempo").oninput=e=>{ $("tempoVal").textContent=e.target.value+" bpm"; };
+$("speed").oninput=e=>{ $("speedVal").textContent=e.target.value+"%"; };
+$("timingTol").oninput=e=>{ $("timingTolVal").textContent=e.target.value+" ms"; };
+function practiceTolMs(){ const speed=(+$("speed").value)/100; return (+$("timingTol").value)/speed; }
+
+/* ---------- Metronome ---------- */
+let metroTimer=null,metroBeat=0;
+$("metroBtn").onclick=()=>{
+  if(S.metroOn){ stopMetro(); return; }
+  if(!S.audioCtx)S.audioCtx=new (window.AudioContext||window.webkitAudioContext)();
+  S.audioCtx.resume();
+  S.metroOn=true; metroBeat=0; $("metroBtn").classList.add("on");
+  const tick=()=>{ click(metroBeat%4===0); metroBeat++; };
+  tick();
+  metroTimer=setInterval(tick, 60000/(+$("tempo").value));
+};
+function stopMetro(){ S.metroOn=false; clearInterval(metroTimer); $("metroBtn").classList.remove("on"); }
+
+/* ---------- Practice / grading ---------- */
+$("practiceBtn").onclick=startPractice;
+$("stopBtn").onclick=stopPractice;
+
+async function startPractice(){
+  if(!S.activeSec || !(S.detecting||S.midiEnabled))return;
+  const sec=S.activeSec;
+  if(!sec.notes.length){toast("This section has no notes.");return;}
+  S.practicing=true; S._stopReq=false;
+  $("practiceBtn").disabled=true; $("stopBtn").disabled=false; $("scoreBox").textContent="";
+  if(!S.audioCtx)S.audioCtx=new (window.AudioContext||window.webkitAudioContext)();
+  await S.audioCtx.resume();
+  const loop=$("loopUntil").checked, pass=+$("passPct").value, waitMode=$("waitMode").checked;
+  let pct=0, round=0;
+  do{
+    round++;
+    if(loop) $("status").textContent="Attempt "+round+"…";
+    pct=waitMode?await runSectionWait(sec):await runSection(sec);
+    if(S._stopReq)break;
+    if(loop && pct<pass){ $("status").textContent=`${pct}% — try again…`; await sleep(750); }
+  } while(S.practicing && loop && pct<pass && !S._stopReq);
+  S.practicing=false; S._markerX=null; drawOverlay();
+  $("practiceBtn").disabled=false; $("stopBtn").disabled=true;
+  if(!S._stopReq) showScore(sec,pct,loop,round);
+}
+
+async function runSection(sec){
+  const notes=sec.notes;
+  const bpm=+$("tempo").value, speed=(+$("speed").value)/100, octTol=$("octTol").checked;
+  const d=rectToDisplay(sec.rect);
+  const timed = sec.timings && sec.timings.length===notes.length;
+  let positions, intervals;
+  if(timed){
+    const t=sec.timings.map(x=>x/speed);
+    const lastDur = t.length>1 ? Math.max(220,(t[t.length-1]-t[t.length-2])) : 500;
+    const span = (t[t.length-1]+lastDur) || 1;
+    positions = t.map(x=> d.w*(x/span));
+    intervals = t.map((x,i)=> i<t.length-1 ? Math.max(120,(t[i+1]-x)) : lastDur);
+  }else{
+    const beatMs=(60000/bpm)/speed, stepX=d.w/notes.length;
+    positions = notes.map((_,i)=> stepX*i+stepX*0.5);
+    intervals = notes.map(()=>beatMs);
+  }
+  const sched=[]; let acc=0;
+  for(let i=0;i<notes.length;i++){ sched.push(acc); acc+=intervals[i]; }
+  sec._result=new Array(notes.length).fill(null);
+  clearChipClasses(sec);
+  if(sec.rect.page!==S.page){ S.page=sec.rect.page; await renderPage(); }
+  // count-in (always by tempo)
+  const cInMs=(60000/bpm)/speed, cd=$("countdown");
+  for(let i=4;i>0;i--){ if(!S.practicing||S._stopReq){cd.classList.remove("show");S._practiceListening=false;return 0;} cd.textContent=i; cd.classList.add("show"); click(true); await sleep(cInMs); }
+  cd.classList.remove("show");
+  // live grading: pitch + timing tolerance (onset matching, see practiceOnset)
+  S._notes=notes; S._expTimes=sched; S._used=new Array(notes.length).fill(false);
+  S._resultRef=sec; S._practiceListening=true; S._t0=performance.now();
+  for(let i=0;i<notes.length;i++){
+    if(!S.practicing||S._stopReq){ S._practiceListening=false; return 0; }
+    S._markerX=positions[i]; drawOverlay();
+    if(sec._result[i]!==true) highlightChip(sec,i,"now");
+    timed?click(false):click(i%4===0);
+    $("status").textContent=`Note ${i+1}/${notes.length}: play ${midiToName(notes[i])}`;
+    await sleep(intervals[i]);
+  }
+  // trailing window so notes played slightly late still count
+  await sleep(Math.min(800,practiceTolMs()));
+  S._practiceListening=false;
+  for(let i=0;i<notes.length;i++){ if(sec._result[i]!==true){ sec._result[i]=false; highlightChip(sec,i,"miss"); } }
+  const hits=sec._result.filter(x=>x===true).length;
+  return Math.round(hits/notes.length*100);
+}
+
+/* Marker x-positions for each note (shared by wait mode) */
+function sectionPositions(sec){
+  const speed=(+$("speed").value)/100;
+  const d=rectToDisplay(sec.rect), notes=sec.notes;
+  const timed=sec.timings&&sec.timings.length===notes.length;
+  if(timed){
+    const t=sec.timings.map(x=>x/speed);
+    const lastDur=t.length>1?Math.max(220,(t[t.length-1]-t[t.length-2])):500;
+    const span=(t[t.length-1]+lastDur)||1;
+    return t.map(x=>d.w*(x/span));
+  }
+  const stepX=d.w/notes.length;
+  return notes.map((_,i)=>stepX*i+stepX*0.5);
+}
+function flashWrong(){
+  const el=$("liveNote");
+  el.style.boxShadow="0 0 0 2px var(--bad) inset";
+  setTimeout(()=>{ el.style.boxShadow=""; },170);
+  playTone(155,0.09,"sawtooth",0.12);
+}
+function waitForNote(target){
+  return new Promise(resolve=>{
+    S._waitTarget=target; S._waitResolve=resolve;
+    const chk=setInterval(()=>{
+      if(S._waitResolve!==resolve){ clearInterval(chk); return; }
+      if(!S.practicing||S._stopReq){ clearInterval(chk); S._waitTarget=null; S._waitResolve=null; resolve(); }
+    },120);
+  });
+}
+/* Wait-for-note (Prepare) mode: hold on each note until played correctly.
+   Score = % of notes played right on the FIRST try (clean). */
+async function runSectionWait(sec){
+  const notes=sec.notes;
+  const positions=sectionPositions(sec);
+  sec._result=new Array(notes.length).fill(null);
+  clearChipClasses(sec);
+  if(sec.rect.page!==S.page){ S.page=sec.rect.page; await renderPage(); }
+  S._waitMode=true;
+  let clean=0;
+  for(let i=0;i<notes.length;i++){
+    if(!S.practicing||S._stopReq){ S._waitMode=false; return 0; }
+    S._markerX=positions[i]; drawOverlay();
+    highlightChip(sec,i,"now");
+    $("status").textContent=`Note ${i+1}/${notes.length}: play ${midiToName(notes[i])} — waiting…`;
+    playTone(midiToFreq(notes[i]),0.3,"sine",0.11); // soft cue of the target
+    S._waitClean=true;
+    await waitForNote(notes[i]);
+    if(!S.practicing||S._stopReq){ S._waitMode=false; return 0; }
+    const wasClean=S._waitClean; if(wasClean)clean++;
+    sec._result[i]=true;
+    highlightChip(sec,i,wasClean?"hit":"miss");
+    playTone(midiToFreq(notes[i]),0.18,"triangle",0.22); // confirm correct
+    stableMidi=null; stableCount=0; // allow a repeated note to re-trigger via mic
+    await sleep(90);
+  }
+  S._waitMode=false; S._markerX=null; drawOverlay();
+  return Math.round(clean/notes.length*100);
+}
+
+/* Onset matcher: called on every detected note (mic or MIDI) during practice.
+   Matches a played note to the nearest unclaimed expected note of the same pitch
+   whose scheduled time is within the timing-tolerance window. */
+function practiceOnset(midi){
+  if(S._waitMode){
+    if(S._waitTarget==null)return;
+    const octTol=$("octTol").checked;
+    const ok=octTol?(S._waitTarget%12===midi%12):(S._waitTarget===midi);
+    if(ok){ const r=S._waitResolve; S._waitTarget=null; S._waitResolve=null; if(r)r(); }
+    else{ S._waitClean=false; flashWrong(); }
+    return;
+  }
+  if(!S._practiceListening)return;
+  const now=performance.now()-S._t0, octTol=$("octTol").checked, tol=practiceTolMs();
+  let best=-1,bestDt=Infinity;
+  for(let i=0;i<S._expTimes.length;i++){
+    if(S._used[i])continue;
+    const pitchOk=octTol?(S._notes[i]%12===midi%12):(S._notes[i]===midi);
+    if(!pitchOk)continue;
+    const dt=Math.abs(S._expTimes[i]-now);
+    if(dt<=tol && dt<bestDt){ bestDt=dt; best=i; }
+  }
+  if(best>=0){ S._used[best]=true; if(S._resultRef){ S._resultRef._result[best]=true; highlightChip(S._resultRef,best,"hit"); } }
+}
+function clearChipClasses(sec){
+  const card=[...document.querySelectorAll(".sec")][S.sections.indexOf(sec)];
+  if(card)card.querySelectorAll(".noteChip").forEach(c=>c.classList.remove("hit","miss","now"));
+}
+
+function capturePitch(ms){
+  return new Promise(resolve=>{
+    const votes={}; const t0=performance.now();
+    (function loop(){
+      if(!S.practicing){resolve(null);return;}
+      if(S.currentMidi!=null && S.currentConf>0.08){ votes[S.currentMidi]=(votes[S.currentMidi]||0)+1; }
+      if(performance.now()-t0<ms){ requestAnimationFrame(loop); }
+      else{
+        let best=null,bc=0;
+        for(const k in votes){ if(votes[k]>bc){bc=votes[k];best=+k;} }
+        resolve(bc>=2?best:null);
+      }
+    })();
+  });
+}
+
+function highlightChip(sec,i,cls){
+  // find the section card & chip
+  const cards=[...document.querySelectorAll(".sec")];
+  const idx=S.sections.indexOf(sec);
+  const card=cards[idx]; if(!card)return;
+  const chips=card.querySelectorAll(".noteChip");
+  chips.forEach(c=>c.classList.remove("now"));
+  const chip=chips[i]; if(!chip)return;
+  if(cls==="now")chip.classList.add("now");
+  else{ chip.classList.remove("now"); chip.classList.add(cls); }
+}
+
+function starsFor(pct){
+  if(pct>=95)return 5; if(pct>=85)return 4; if(pct>=70)return 3;
+  if(pct>=50)return 2; if(pct>=25)return 1; return 0;
+}
+function starsHtml(n,animate){
+  let h='';
+  for(let i=0;i<5;i++){
+    const on=i<n?'on':'';
+    const delay=(animate&&i<n)?` style="animation-delay:${(i*0.12).toFixed(2)}s"`:'';
+    h+=`<span class="st ${on}"${delay}>★</span>`;
+  }
+  return `<span class="stars${animate?' animate':''}">${h}</span>`;
+}
+function showScore(sec,pct,loop,round){
+  const hits=sec._result.filter(x=>x===true).length;
+  const stars=starsFor(pct);
+  const prevBest=sec.bestStars||0;
+  const newBest=stars>prevBest;
+  if(newBest)sec.bestStars=stars;
+  if(pct>(sec.bestPct||0))sec.bestPct=pct;
+  $("scoreBox").innerHTML=
+    `<div style="margin:4px 0 2px">${starsHtml(stars,true)}</div>`+
+    `<b style="color:${pct>=85?'var(--good)':pct>=50?'var(--warn)':'var(--bad)'}">${pct}%</b> · ${hits}/${sec.notes.length}`+
+    (loop?` · ${round} attempt${round>1?'s':''}`:'')+
+    (newBest?`<div style="color:var(--accent2);font-size:12px;margin-top:3px">New best! ⭐</div>`:'');
+  renderSecList();
+  if(stars===5)toast("★★★★★ Five stars — nailed it! 🎉");
+  $("status").textContent = stars>=4?"Excellent — onto the next line?":stars>=2?"Good — go again to chase more stars.":"Keep practising this line.";
+}
+function stopPractice(){
+  S._stopReq=true; S.practicing=false; S._practiceListening=false;
+  S._waitMode=false; if(S._waitResolve){ const r=S._waitResolve; S._waitTarget=null; S._waitResolve=null; r(); }
+  S._markerX=null; drawOverlay();
+  $("practiceBtn").disabled=false; $("stopBtn").disabled=true;
+  $("status").textContent="Stopped.";
+}
+const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+
+/* ---------- Save / Load project ---------- */
+$("saveBtn").onclick=()=>{
+  const data={version:2,sections:S.sections,annotations:S.annotations};
+  const blob=new Blob([JSON.stringify(data,null,2)],{type:"application/json"});
+  const a=document.createElement("a"); a.href=URL.createObjectURL(blob);
+  a.download="piano-practice-sections.json"; a.click();
+  toast("Sections saved to a JSON file.");
+};
+$("loadBtn").onclick=()=>$("loadInput").click();
+$("loadInput").onchange=async e=>{
+  const f=e.target.files[0]; if(!f)return;
+  const data=JSON.parse(await f.text());
+  if(data.sections){ S.sections=data.sections; S.annotations=data.annotations||[]; renderSecList(); drawOverlay(); toast("Sections loaded."); }
+};
+
+/* ---------- Keyboard shortcuts ---------- */
+document.addEventListener("keydown",e=>{
+  if($("editorModal").classList.contains("show"))return;
+  if(e.key==="ArrowLeft")$("prevPage").click();
+  if(e.key==="ArrowRight")$("nextPage").click();
+  if(e.key===" "&&S.activeSec){ e.preventDefault(); S.practicing?stopPractice():$("practiceBtn").click(); }
+});
+
+/* ---------- YouTube reference player ---------- */
+let ytPlayer=null, ytApiReady=false, ytA=null, ytB=null, ytLoopOn=false, ytPollTimer=null;
+(function injectYT(){
+  const s=document.createElement("script"); s.src="https://www.youtube.com/iframe_api";
+  document.head.appendChild(s);
+})();
+window.onYouTubeIframeAPIReady=()=>{ ytApiReady=true; };
+function parseYT(url){
+  if(!url)return null;
+  const m=url.match(/(?:youtu\.be\/|v=|\/embed\/|\/shorts\/)([A-Za-z0-9_-]{11})/);
+  if(m)return m[1];
+  if(/^[A-Za-z0-9_-]{11}$/.test(url.trim()))return url.trim();
+  return null;
+}
+$("vpToggle").onclick=()=>{
+  const b=$("vpBody"), open=b.style.display!=="none";
+  b.style.display=open?"none":"block"; $("vpChevron").textContent=open?"▸":"▾";
+};
+$("ytLoad").onclick=()=>{
+  const id=parseYT($("ytUrl").value);
+  if(!id){ toast("Couldn't read that YouTube URL."); return; }
+  $("ytHolder").innerHTML='<div id="ytFrame"></div>';
+  const make=()=>{ ytPlayer=new YT.Player("ytFrame",{videoId:id,playerVars:{playsinline:1,rel:0}}); };
+  if(ytApiReady && window.YT && YT.Player) make();
+  else { const t=setInterval(()=>{ if(window.YT&&YT.Player){clearInterval(t);ytApiReady=true;make();} },200); }
+};
+$("ytSpeed").onchange=()=>{ if(ytPlayer&&ytPlayer.setPlaybackRate)ytPlayer.setPlaybackRate(+$("ytSpeed").value); };
+function fmt(t){ if(t==null)return "—"; const m=Math.floor(t/60),s=Math.floor(t%60); return m+":"+String(s).padStart(2,"0"); }
+function updateAB(){ $("ytAB").textContent=`A ${fmt(ytA)} · B ${fmt(ytB)}`; }
+$("ytSetA").onclick=()=>{ if(ytPlayer&&ytPlayer.getCurrentTime){ytA=ytPlayer.getCurrentTime();updateAB();} };
+$("ytSetB").onclick=()=>{ if(ytPlayer&&ytPlayer.getCurrentTime){ytB=ytPlayer.getCurrentTime();updateAB();} };
+$("ytLoopBtn").onclick=()=>{
+  ytLoopOn=!ytLoopOn; $("ytLoopBtn").classList.toggle("on",ytLoopOn);
+  clearInterval(ytPollTimer);
+  if(ytLoopOn){
+    if(ytPlayer&&ytA!=null){ ytPlayer.seekTo(ytA,true); ytPlayer.playVideo(); }
+    ytPollTimer=setInterval(()=>{
+      if(ytPlayer&&ytB!=null&&ytPlayer.getCurrentTime&&ytPlayer.getCurrentTime()>=ytB){ ytPlayer.seekTo(ytA||0,true); }
+    },150);
+  }
+};
+
+/* ---------- Reference playback (hear the captured notes) ---------- */
+let previewOn=false;
+function stopPreview(){ previewOn=false; }
+async function playSequence(notes,timings,onNote){
+  if(!notes||!notes.length){ toast("No notes to play."); return; }
+  if(previewOn){ stopPreview(); await sleep(60); }
+  if(!S.audioCtx)S.audioCtx=new (window.AudioContext||window.webkitAudioContext)();
+  await S.audioCtx.resume();
+  previewOn=true;
+  const timed=timings&&timings.length===notes.length;
+  const speed=(+$("speed").value)/100;
+  let gaps;
+  if(timed){
+    const t=timings.map(x=>x/speed);
+    gaps=t.map((x,i)=> i<t.length-1 ? Math.max(120,t[i+1]-x) : 500);
+  }else{
+    const beat=(60000/(+$("tempo").value))/speed;
+    gaps=notes.map(()=>beat);
+  }
+  for(let i=0;i<notes.length;i++){
+    if(!previewOn)break;
+    if(onNote)onNote(i);
+    playTone(midiToFreq(notes[i]), Math.min(gaps[i]/1000*0.9,1.1), "triangle", 0.28);
+    await sleep(gaps[i]);
+  }
+  previewOn=false; if(onNote)onNote(-1);
+}
+$("edHear").onclick=()=>{
+  if(previewOn){ stopPreview(); $("edHear").textContent="▶ Hear it"; return; }
+  $("edHear").textContent="■ Stop";
+  playSequence(S.edMidiSeq,S.edTimings,(i)=>{
+    const chips=$("seq").querySelectorAll(".sn"); chips.forEach(c=>c.classList.remove("now"));
+    if(i>=0&&chips[i])chips[i].classList.add("now");
+  }).then(()=>{ $("edHear").textContent="▶ Hear it"; });
+};
+
+/* ---------- Capture only the A–B range of the loaded video ---------- */
+$("captureABBtn").onclick=captureABFromVideo;
+function captureABFromVideo(){
+  if(!ytPlayer||!ytPlayer.getCurrentTime){ toast("Load a YouTube video in the Video panel first."); return; }
+  if(ytA==null||ytB==null||ytB<=ytA){ toast("Set A and B points on the video first (Video panel)."); return; }
+  if(S.audioInput!=='tab'){ toast("Click 🔊 Tab Audio and share this tab (with audio) first."); return; }
+  clearInterval(S._abTimer);
+  S.edMidiSeq=[]; S.edTimings=null; renderSeq();
+  startTeaching();                       // resets capture, captureRate=1
+  S.captureRate=+$("ytSpeed").value;     // normalise timing to real tempo
+  if(ytPlayer.setPlaybackRate)ytPlayer.setPlaybackRate(+$("ytSpeed").value);
+  ytPlayer.seekTo(ytA,true); ytPlayer.playVideo();
+  $("teachStatus").textContent="Capturing A–B from video…";
+  S._abTimer=setInterval(()=>{
+    if(!S.teaching){ clearInterval(S._abTimer); return; }
+    if(ytPlayer.getCurrentTime()>=ytB){
+      clearInterval(S._abTimer);
+      try{ytPlayer.pauseVideo();}catch(e){}
+      stopTeaching();
+      showCaptureSanity($("teachStatus"),S.teachNotes.length);
+    }
+  },120);
+}
+
+/* ---------- init ---------- */
+buildKeyboard();
+renderSecList();
+</script>
+</body>
+</html>
