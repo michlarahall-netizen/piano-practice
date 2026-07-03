@@ -102,6 +102,9 @@
   #ytHolder iframe{position:absolute;inset:0;width:100%;height:100%;border:0}
   #ytHolder .ph{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;color:var(--muted);font-size:12px;text-align:center;padding:10px}
   .dot{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:3px;vertical-align:middle}
+  .wholebar{position:fixed;bottom:20px;left:50%;transform:translateX(-50%);display:none;align-items:center;gap:12px;background:var(--panel2);border:1px solid var(--accent2);padding:10px 16px;border-radius:12px;box-shadow:0 8px 30px rgba(0,0,0,.5);z-index:55}
+  .wholebar.show{display:flex}
+  .wholebar #wholeInfo{font-size:13px}
 </style>
 </head>
 <body>
@@ -172,6 +175,9 @@
           </div>
           <div class="hint" style="margin:8px 0 0">To <b>capture notes from the video</b>: click <b>🔊 Tab Audio</b> (top) and share this Chrome tab with “Share tab audio”, open a section's <b>👩‍🏫 Teacher</b> tab, press Record, then play the video.</div>
         </div>
+      </div>
+      <div style="padding:8px 14px;border-bottom:1px solid var(--line)">
+        <button class="btn sm" id="wholePieceBtn" style="width:100%">🎼 Play in whole piece (teacher / video)</button>
       </div>
       <div class="sec-head"><b>Sections</b><div class="grow"></div><span style="font-size:11px;color:var(--muted)" id="secCount">0</span></div>
       <div class="sec-list" id="secList">
@@ -283,6 +289,12 @@
   </div>
 </div>
 
+<div class="wholebar" id="wholeBar">
+  <span id="wholeInfo"></span>
+  <button class="btn sm primary" id="wholeNext">Next line ▸</button>
+  <button class="btn sm" id="wholeFinish">Finish</button>
+</div>
+
 <div class="toast" id="toast"></div>
 
 <script>
@@ -303,6 +315,7 @@ const S = {
   _notes:[], _expTimes:[], _used:[], _resultRef:null, _practiceListening:false, _t0:0,
   _waitMode:false, _waitTarget:null, _waitResolve:null, _waitClean:true,
   annotMode:null, annotations:[], _curStroke:null, _erasing:false,
+  wholeCap:{active:false, pendNotes:[], pendTimes:[], start:null, idx:0, rate:1},
 };
 const ANNOT={pen:{color:"#1b4fd8",width:2.4},highlight:{color:"rgba(255,196,40,0.35)",width:16}};
 
@@ -581,6 +594,7 @@ function stopRecording(){
 }
 /* Unified note-onset router: mic (stable-note) and MIDI (note-on) both call this */
 function inputNoteOn(midi,tMs){
+  if(S.wholeCap.active) wholeCaptureNote(midi,tMs);
   if(S.recording) recordCapture(midi);
   if(S.teaching) teacherCapture(midi,tMs);
 }
@@ -616,6 +630,66 @@ function teacherCapture(midi,tMs){
   S.teachNotes.push(midi); S.teachTimes.push(tMs-S.teachStart);
   S.edMidiSeq=[...S.teachNotes]; S.edTimings=S.teachTimes.map(x=>x*S.captureRate); renderSeq();
   $("teachStatus").textContent="Captured "+S.teachNotes.length+" notes with timing ⏱";
+}
+
+/* ---------- Whole-piece play-in (fill all sections in one continuous pass) ----------
+   Mark sections (lines) in order first. Play the whole piece (teacher via mic/MIDI,
+   or a YouTube video via Tab Audio) and tap "Next line" / Space at each line break.
+   Notes captured since the last break fill the current section, with timing. */
+$("wholePieceBtn").onclick=startWholeCapture;
+function startWholeCapture(){
+  if(S.wholeCap.active){ finishWholeCapture(); return; }
+  if(!S.sections.length){ toast("Mark your sections (lines) first, top to bottom."); return; }
+  if(!(S.detecting||S.midiEnabled)){ toast("Enable 🎤 Mic, 🎹 MIDI, or 🔊 Tab Audio first."); return; }
+  S.wholeCap={active:true, pendNotes:[], pendTimes:[], start:null, idx:0,
+              rate:(S.audioInput==='tab'?+$("ytSpeed").value:1)};
+  stableMidi=null; stableCount=0;
+  $("wholePieceBtn").classList.add("on"); $("wholePieceBtn").textContent="■ Stop whole-piece capture";
+  selectSection(S.sections[0]);
+  $("wholeBar").classList.add("show");
+  updateWholeInfo();
+  toast("Recording the whole piece — play from the top. Tap “Next line” at each line end.");
+}
+function updateWholeInfo(){
+  const c=S.wholeCap, sec=S.sections[c.idx];
+  $("wholeInfo").innerHTML=`🎼 Filling <b>${sec?sec.name:'—'}</b> (${Math.min(c.idx+1,S.sections.length)}/${S.sections.length}) · ${c.pendNotes.length} note${c.pendNotes.length===1?'':'s'} this line`;
+}
+function wholeCaptureNote(midi,tMs){
+  const c=S.wholeCap;
+  if(c.start==null)c.start=tMs;
+  const last=c.pendNotes[c.pendNotes.length-1];
+  const prev=c.pendTimes.length?c.start+c.pendTimes[c.pendTimes.length-1]:c.start;
+  if(last===midi && (tMs-prev)<90)return; // debounce mic double-trigger
+  c.pendNotes.push(midi); c.pendTimes.push(tMs-c.start);
+  updateWholeInfo();
+}
+function wholeAssignCurrent(){
+  const c=S.wholeCap, sec=S.sections[c.idx];
+  if(sec && c.pendNotes.length){
+    sec.notes=[...c.pendNotes];
+    sec.timings=c.pendTimes.map(x=>x*c.rate);
+    sec.bestStars=0; sec.bestPct=0; sec._result=null;
+  }
+  c.pendNotes=[]; c.pendTimes=[]; c.start=null;
+}
+$("wholeNext").onclick=()=>{
+  if(!S.wholeCap.active)return;
+  wholeAssignCurrent();
+  S.wholeCap.idx++;
+  renderSecList();
+  if(S.wholeCap.idx>=S.sections.length){ finishWholeCapture(); return; }
+  selectSection(S.sections[S.wholeCap.idx]);
+  updateWholeInfo();
+};
+$("wholeFinish").onclick=finishWholeCapture;
+function finishWholeCapture(){
+  if(!S.wholeCap.active)return;
+  wholeAssignCurrent();
+  S.wholeCap.active=false;
+  $("wholeBar").classList.remove("show");
+  $("wholePieceBtn").classList.remove("on"); $("wholePieceBtn").textContent="🎼 Play in whole piece (teacher / video)";
+  renderSecList(); drawOverlay();
+  toast("Whole-piece capture saved to your sections ✓");
 }
 
 /* ---------- Capture sanity check (catch bad video/mic captures) ---------- */
@@ -1128,6 +1202,7 @@ $("loadInput").onchange=async e=>{
 /* ---------- Keyboard shortcuts ---------- */
 document.addEventListener("keydown",e=>{
   if($("editorModal").classList.contains("show"))return;
+  if(e.key===" "&&S.wholeCap.active){ e.preventDefault(); $("wholeNext").click(); return; }
   if(e.key==="ArrowLeft")$("prevPage").click();
   if(e.key==="ArrowRight")$("nextPage").click();
   if(e.key===" "&&S.activeSec){ e.preventDefault(); S.practicing?stopPractice():$("practiceBtn").click(); }
